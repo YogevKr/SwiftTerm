@@ -2546,12 +2546,19 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         didSelectionDrag = true
         lastSelectionDragPoint = convert(event.locationInWindow, from: nil)
         autoScrollDelta = 0
-        let screenRow = hit.row - displayBuffer.yDisp
         if selection.active {
-            if screenRow <= 0 {
-                autoScrollDelta = calcScrollingVelocity(delta: screenRow * -1) * -1
-            } else if screenRow >= displayBuffer.rows {
-                autoScrollDelta = calcScrollingVelocity(delta: screenRow - displayBuffer.rows)
+            // Detect the top/bottom edge from the raw pointer, not the clamped hit
+            // row. calculateMouseHit clamps the row to the buffer, so the derived
+            // screen row can never exceed rows-1 and the bottom-edge auto-scroll
+            // never fired (and the top was asymmetric). The view is unflipped, so
+            // y grows upward: the top row sits at bounds.maxY, the bottom at minY.
+            let localY = convert(event.locationInWindow, from: nil).y
+            let topEdge = bounds.maxY - cellDimension.height
+            let bottomEdge = bounds.minY + cellDimension.height
+            if localY >= topEdge {
+                autoScrollDelta = calcScrollingVelocity(delta: Int((localY - topEdge) / cellDimension.height) + 1) * -1
+            } else if localY <= bottomEdge {
+                autoScrollDelta = calcScrollingVelocity(delta: Int((bottomEdge - localY) / cellDimension.height) + 1)
             }
         }
         // Keep auto-scrolling while the pointer is held past an edge; the mouse
