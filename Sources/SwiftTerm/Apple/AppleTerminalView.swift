@@ -2550,6 +2550,22 @@ extension TerminalView {
         selection.selectNone()
     }
 
+    /// Returns the active selection's range in buffer coordinates, or nil.
+    /// Lets an embedding app track a selection while it drives the viewport
+    /// (e.g. remote-scrollback selection), then restore it with
+    /// `setSelectionRange(start:end:)`.
+    public func getSelectionRange () -> (start: Position, end: Position)? {
+        guard selection.active else { return nil }
+        return (selection.start, selection.end)
+    }
+
+    /// Programmatically sets (and activates) the selection to the given range
+    /// in buffer coordinates, redrawing the view.
+    public func setSelectionRange (start: Position, end: Position) {
+        selection.setSelection(start: start, end: end)
+        queuePendingDisplay()
+    }
+
 }
 
 #if canImport(UIKit) && DEBUG
