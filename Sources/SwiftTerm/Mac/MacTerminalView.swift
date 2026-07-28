@@ -2441,6 +2441,17 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         selectionAutoScrollTimer = nil
     }
 
+    /// Cancels the built-in selection auto-scroll (timer, pending delta, and
+    /// remembered drag point). For embedders that take over the drag gesture
+    /// mid-flight (e.g. remote-scrollback selection): without this, the
+    /// internal timer keeps re-extending the selection toward the last
+    /// pointer position it saw, fighting the embedder's own updates.
+    public func cancelSelectionAutoScroll() {
+        stopSelectionAutoScrollTimer()
+        autoScrollDelta = 0
+        lastSelectionDragPoint = nil
+    }
+
     // Callback from the selection auto-scroll timer: advance the viewport while
     // the pointer is held past an edge, and grow the selection to match.
     private func scrollingTimerElapsed (source: Timer)
