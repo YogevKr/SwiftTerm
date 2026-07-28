@@ -1510,7 +1510,11 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
             return
         }
         let rowOffset = CGFloat (displayBuffer.yDisp) * cellDimension.height
-        let desiredY = userScrolling ? rowOffset + manualScrollOffsetWithinRow : rowOffset
+        // Follow mode targets the scroll view's true bottom, not yDisp's row
+        // offset: yDisp maxes out at lines.count - rows, so with a grid taller
+        // than the viewport (pinned grid size) its row offset sits a full grid
+        // page above the last line and pinning to it would hide the cursor row.
+        let desiredY = userScrolling ? rowOffset + manualScrollOffsetWithinRow : maxContentOffsetY()
         // Clamp to the scroll view's real maximum so following the bottom rests
         // flush against the last line instead of over-scrolling past it.
         let offsetY = min(desiredY, maxContentOffsetY())
@@ -1591,8 +1595,10 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
         let displayBuffer = terminal.displayBuffer
         terminal.setViewYDisp(maxDisplayRow(in: displayBuffer))
-        let bottomOffset = min(CGFloat(displayBuffer.yDisp) * cellDimension.height, maxContentOffsetY())
-        setContentOffsetFromTerminal(CGPoint(x: 0, y: bottomOffset))
+        // The true bottom is the scroll view's resting maximum, not yDisp's row
+        // offset — with a grid taller than the viewport (pinned grid size) the
+        // latter sits a full grid page above the last line.
+        setContentOffsetFromTerminal(CGPoint(x: 0, y: maxContentOffsetY()))
     }
 
     private func syncYDispFromContentOffset() {
@@ -1686,6 +1692,60 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
         drawTerminalContents (dirtyRect: dirtyRect, context: context, bufferOffset: 0)
     }
+    /// When non-nil the emulator grid stays at this size no matter how the
+    /// view's bounds change: the view becomes a scrolling window over a grid
+    /// that is sized by its owner (e.g. a remote pane mirrored 1:1), and
+    /// `layoutSubviews` stops deriving cols/rows from the frame. Bounds
+    /// changes are still reported through `terminalDelegate.sizeChanged` with
+    /// the VIEW-derived dimensions, so embedders can keep negotiating a size
+    /// with the remote end without the local grid following the keyboard.
+    private var pinnedGridSize: (cols: Int, rows: Int)?
+    private var lastReportedViewportGrid: (cols: Int, rows: Int)?
+
+    /// Pin the emulator grid to a fixed size, decoupling it from the view's
+    /// bounds. The view scrolls vertically over the full grid (plus any
+    /// scrollback) and follow-bottom keeps the cursor region in view.
+    public func pinGridSize (cols: Int, rows: Int) {
+        let newCols = max (1, cols)
+        let newRows = max (1, rows)
+        if pinnedGridSize?.cols == newCols && pinnedGridSize?.rows == newRows {
+            return
+        }
+        pinnedGridSize = (newCols, newRows)
+        if terminal.cols != newCols || terminal.rows != newRows {
+            selection.active = false
+            terminal.resize (cols: newCols, rows: newRows)
+            accessibility.invalidate ()
+            search.invalidate ()
+        }
+        updateScroller ()
+        updateCursorPosition ()
+        requestDisplay ()
+    }
+
+    /// Return the grid to bounds-derived sizing.
+    public func unpinGridSize () {
+        guard pinnedGridSize != nil else { return }
+        pinnedGridSize = nil
+        lastReportedViewportGrid = nil
+        _ = processSizeChange (newSize: bounds.size)
+        updateCursorPosition ()
+        requestDisplay ()
+    }
+
+    /// Pinned-grid replacement for `processSizeChange`: the grid stays put,
+    /// but the embedder still learns how many cells FIT the view.
+    private func reportViewportSizeChange (newSize: CGSize) {
+        guard cellDimension.height > 0, cellDimension.width > 0 else { return }
+        let viewRows = max (1, Int (newSize.height / cellDimension.height))
+        let viewCols = max (1, Int (getEffectiveWidth (size: newSize) / cellDimension.width))
+        if lastReportedViewportGrid?.cols == viewCols && lastReportedViewportGrid?.rows == viewRows {
+            return
+        }
+        lastReportedViewportGrid = (viewCols, viewRows)
+        terminalDelegate?.sizeChanged (source: self, newCols: viewCols, newRows: viewRows)
+    }
+
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard didFinishSetup else { return }
@@ -1695,7 +1755,14 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         let originChanged = currentBounds.origin != lastLayoutBounds.origin
 
         if sizeChanged {
-            processSizeChange(newSize: currentBounds.size)
+            if pinnedGridSize != nil {
+                reportViewportSizeChange(newSize: currentBounds.size)
+                // The bounds are the viewport onto the pinned grid: re-pin the
+                // follow-bottom offset to the new geometry.
+                updateScroller()
+            } else {
+                processSizeChange(newSize: currentBounds.size)
+            }
             updateCursorPosition()
         }
 
@@ -2971,7 +3038,12 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
   
     open func sizeChanged(source: Terminal) {
         DispatchQueue.main.async {
-            self.terminalDelegate?.sizeChanged(source: self, newCols: source.cols, newRows: source.rows)
+            // A pinned grid is sized by its owner, not by the view: reporting
+            // its dimensions back as if the view had resized would make hosts
+            // re-request a stream at grid size instead of viewport size.
+            if self.pinnedGridSize == nil {
+                self.terminalDelegate?.sizeChanged(source: self, newCols: source.cols, newRows: source.rows)
+            }
             self.updateScroller()
         }
     }
