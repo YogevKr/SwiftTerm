@@ -2380,6 +2380,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         return calculateMouseHit(at: point)
     }
 
+    /// Maps a point in view coordinates to its buffer cell position (clamped
+    /// to the buffer), for embedders that track selection during external
+    /// viewport scrolling.
+    public func cellPosition (at point: CGPoint) -> Position {
+        calculateMouseHit(at: point).grid
+    }
+
     func calculateMouseHit (at point: CGPoint) -> (grid: Position, pixels: Position)
     {
         func toInt (_ p: NSPoint) -> Position {
