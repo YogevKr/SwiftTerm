@@ -2559,12 +2559,17 @@ extension TerminalView {
         return (selection.start, selection.end)
     }
 
+    // iOS already ships a public setSelectionRange(start:end:) in
+    // iOSTerminalView.swift; declaring it here too breaks the iOS build with an
+    // invalid redeclaration. Keep this shared-file variant macOS-only.
+    #if os(macOS)
     /// Programmatically sets (and activates) the selection to the given range
     /// in buffer coordinates, redrawing the view.
     public func setSelectionRange (start: Position, end: Position) {
         selection.setSelection(start: start, end: end)
         queuePendingDisplay()
     }
+    #endif
 
 }
 
