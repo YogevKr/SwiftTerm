@@ -1533,6 +1533,15 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     open func insertText(_ string: Any, replacementRange: NSRange) {
         insertText(string, replacementRange: replacementRange, isPaste: false)
     }
+
+    /// Sends text with PASTE semantics — wrapped in bracketed-paste markers
+    /// when the application enabled them — without touching NSPasteboard.
+    /// For embedders delivering text that is a paste in spirit (drag-and-drop
+    /// payloads): applications distinguish pastes from typing (e.g. attach an
+    /// image referenced by a pasted path instead of echoing the characters).
+    public func sendPaste(_ text: String) {
+        insertText(text as NSString, replacementRange: NSRange(location: NSNotFound, length: 0), isPaste: true)
+    }
     
     func insertText(_ string: Any, replacementRange: NSRange, isPaste: Bool) {
         markedTextStorage = nil
