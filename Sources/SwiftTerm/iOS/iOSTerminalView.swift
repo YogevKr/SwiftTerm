@@ -2976,15 +2976,20 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         }
     }
     
+    // Visibility toggles, not add/remove: TUIs bracket every repaint with
+    // DECTCEM (?25l … ?25h), and mutating the view hierarchy at repaint rate
+    // invalidates layout on each frame. The caret view is installed once at
+    // setup.
     open func showCursor(source: Terminal) {
         guard let caretView else { return }
-        if caretView.superview == nil {
-            addSubview(caretView)
+        if caretView.isHidden {
+            caretView.isHidden = false
         }
     }
 
     open func hideCursor(source: Terminal) {
-        caretView?.removeFromSuperview()
+        guard let caretView, !caretView.isHidden else { return }
+        caretView.isHidden = true
     }
     
     open func cursorStyleChanged (source: Terminal, newStyle: CursorStyle) {

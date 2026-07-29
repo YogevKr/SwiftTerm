@@ -2874,13 +2874,17 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         return stripe
     }
     
+    // Visibility toggles, not add/remove: TUIs bracket every repaint with
+    // DECTCEM (?25l … ?25h), and mutating the view hierarchy at repaint rate
+    // invalidates layout, appearance, and the window's restoration snapshot
+    // on each frame. The caret view is installed once at setup.
     open func showCursor(source: Terminal) {
         if useMetalRenderer {
             queueMetalDisplay()
             return
         }
-        if caretView.superview == nil {
-            addSubview(caretView)
+        if caretView.isHidden {
+            caretView.isHidden = false
         }
     }
 
@@ -2889,7 +2893,9 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             queueMetalDisplay()
             return
         }
-        caretView.removeFromSuperview()
+        if !caretView.isHidden {
+            caretView.isHidden = true
+        }
     }
     
     open func cursorStyleChanged (source: Terminal, newStyle: CursorStyle) {

@@ -1868,14 +1868,26 @@ extension TerminalView {
         //caretView.frame.origin = CGPoint(x: lineOrigin.x + (cellDimension.width * CGFloat(terminal.buffer.x)), y: lineOrigin.y)
         let buffer = terminal.displayBuffer
         let vy = buffer.yBase + buffer.y
-        
+
+        // Visibility, not membership: this runs on every display update, and
+        // TUIs toggle DECTCEM (?25l/?25h) around each repaint — re-adding and
+        // removing the caret at that rate mutates the view hierarchy, which
+        // invalidates layout and appearance and re-dirties the window every
+        // frame. The caret is installed once at setup; while the Metal
+        // renderer is active it owns the caret's visibility instead.
+        #if os(macOS) && canImport(MetalKit)
+        let hostOwnsCaret = isUsingMetalRenderer
+        #else
+        let hostOwnsCaret = false
+        #endif
+        if !hostOwnsCaret {
+            let caretHidden = terminal.cursorHidden || vy >= buffer.yDisp + buffer.rows
+            if caretView.isHidden != caretHidden {
+                caretView.isHidden = caretHidden
+            }
+        }
         if vy >= buffer.yDisp + buffer.rows {
-            caretView.removeFromSuperview()
             return
-        } else if terminal.cursorHidden == false && caretView.superview != self {
-            addSubview(caretView)
-        } else if terminal.cursorHidden == true && caretView.superview == self {
-            caretView.removeFromSuperview()
         }
         let doublePosition = buffer.lines [vy].renderMode == .single ? 1.0 : 2.0
         #if os(iOS) || os(visionOS)
