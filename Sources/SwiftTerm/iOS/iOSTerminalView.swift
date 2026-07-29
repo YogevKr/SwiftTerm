@@ -1518,7 +1518,10 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         // Clamp to the scroll view's real maximum so following the bottom rests
         // flush against the last line instead of over-scrolling past it.
         let offsetY = min(desiredY, maxContentOffsetY())
-        setContentOffsetFromTerminal(CGPoint (x: 0, y: offsetY))
+        // Preserve the horizontal offset: the terminal only ever manages the
+        // vertical axis, and resetting x here yanks a horizontally-panned
+        // viewport back to column 0 on every buffer update.
+        setContentOffsetFromTerminal(CGPoint (x: contentOffset.x, y: offsetY))
         //Xscroller.doubleValue = scrollPosition
         //Xscroller.knobProportion = scrollThumbsize
     }
@@ -1597,8 +1600,9 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         terminal.setViewYDisp(maxDisplayRow(in: displayBuffer))
         // The true bottom is the scroll view's resting maximum, not yDisp's row
         // offset — with a grid taller than the viewport (pinned grid size) the
-        // latter sits a full grid page above the last line.
-        setContentOffsetFromTerminal(CGPoint(x: 0, y: maxContentOffsetY()))
+        // latter sits a full grid page above the last line. Horizontal offset
+        // is the user's business — preserve it.
+        setContentOffsetFromTerminal(CGPoint(x: contentOffset.x, y: maxContentOffsetY()))
     }
 
     private func syncYDispFromContentOffset() {
