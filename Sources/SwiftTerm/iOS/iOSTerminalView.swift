@@ -1514,7 +1514,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         // offset: yDisp maxes out at lines.count - rows, so with a grid taller
         // than the viewport (pinned grid size) its row offset sits a full grid
         // page above the last line and pinning to it would hide the cursor row.
-        let desiredY = userScrolling ? rowOffset + manualScrollOffsetWithinRow : maxContentOffsetY()
+        let desiredY = userScrolling ? rowOffset + manualScrollOffsetWithinRow : liveFollowOffsetY()
         // Clamp to the scroll view's real maximum so following the bottom rests
         // flush against the last line instead of over-scrolling past it.
         let offsetY = min(desiredY, maxContentOffsetY())
@@ -1570,6 +1570,28 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         max(0, contentSize.height - bounds.height + adjustedContentInset.bottom)
     }
 
+    /// Where "following the live screen" should rest: the CURSOR row sits at
+    /// the viewport's bottom edge. On a grid whose content fills it this is
+    /// the geometric bottom; on a pinned grid taller than its content (fresh
+    /// shell on a tall pane) the action is at the TOP — resting at the
+    /// geometric bottom would show only empty rows.
+    private func liveFollowOffsetY() -> CGFloat {
+        let buffer = terminal.displayBuffer
+        let cursorLine = CGFloat(buffer.yBase + buffer.y)
+        let target = (cursorLine + 1) * cellDimension.height - bounds.height
+            + adjustedContentInset.bottom
+        return min(max(0, target), maxContentOffsetY())
+    }
+
+    /// Re-engage follow mode and snap the viewport to the live cursor region.
+    /// Embedders call this after a stream (re)start replaces the screen.
+    public func scrollToLive() {
+        setManualScrolling(false)
+        let displayBuffer = terminal.displayBuffer
+        terminal.setViewYDisp(maxDisplayRow(in: displayBuffer))
+        setContentOffsetFromTerminal(CGPoint(x: contentOffset.x, y: liveFollowOffsetY()))
+    }
+
     private func setContentOffsetFromTerminal(_ newContentOffset: CGPoint) {
         if abs(contentOffset.x - newContentOffset.x) <= contentOffsetTolerance &&
             abs(contentOffset.y - newContentOffset.y) <= contentOffsetTolerance {
@@ -1598,11 +1620,9 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
         let displayBuffer = terminal.displayBuffer
         terminal.setViewYDisp(maxDisplayRow(in: displayBuffer))
-        // The true bottom is the scroll view's resting maximum, not yDisp's row
-        // offset — with a grid taller than the viewport (pinned grid size) the
-        // latter sits a full grid page above the last line. Horizontal offset
-        // is the user's business — preserve it.
-        setContentOffsetFromTerminal(CGPoint(x: contentOffset.x, y: maxContentOffsetY()))
+        // Rest where the cursor is, preserving the horizontal offset — the
+        // geometric bottom of a part-filled pinned grid is empty rows.
+        setContentOffsetFromTerminal(CGPoint(x: contentOffset.x, y: liveFollowOffsetY()))
     }
 
     private func syncYDispFromContentOffset() {
