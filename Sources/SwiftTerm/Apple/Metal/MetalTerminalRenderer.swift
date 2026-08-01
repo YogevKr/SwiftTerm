@@ -198,7 +198,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     private let grayscaleAtlas: GlyphAtlas
     private let colorAtlas: GlyphAtlas
     private let rasterizer = CoreTextGlyphRasterizer()
-    private var glyphCache: [GlyphKey: GlyphEntry] = [:]
+    private var glyphCache: [GlyphKey: GlyphEntry?] = [:]
     private var scaledFontCache: [GlyphKey: CTFont] = [:]
     private var customGlyphCache: [CustomGlyphKey: CustomGlyphEntry] = [:]
     private let imageTextureCache = NSMapTable<AnyObject, MTLTexture>(keyOptions: .weakMemory, valueOptions: .strongMemory)
@@ -1481,6 +1481,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
             return cached
         }
         guard let bitmap = rasterizer.rasterize(font: font, glyph: glyph) else {
+            glyphCache[key] = .some(nil)
             return nil
         }
         let atlasKind: GlyphAtlasKind = bitmap.isColor ? .color : .grayscale
