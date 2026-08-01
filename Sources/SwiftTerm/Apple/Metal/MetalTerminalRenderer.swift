@@ -198,6 +198,11 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     private let grayscaleAtlas: GlyphAtlas
     private let colorAtlas: GlyphAtlas
     private let rasterizer = CoreTextGlyphRasterizer()
+    // Optional value, so a *failed* rasterization is remembered too. A glyph
+    // with no ink — space, above all — has an empty bounding box and never
+    // produces a bitmap. Storing that nil keeps blank cells off the per-frame
+    // CTFontGetBoundingRectsForGlyphs path; terminal content is mostly spaces,
+    // so without it every blank cell re-ran CoreText on every frame forever.
     private var glyphCache: [GlyphKey: GlyphEntry?] = [:]
     private var scaledFontCache: [GlyphKey: CTFont] = [:]
     private var customGlyphCache: [CustomGlyphKey: CustomGlyphEntry] = [:]
@@ -1481,6 +1486,9 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
             return cached
         }
         guard let bitmap = rasterizer.rasterize(font: font, glyph: glyph) else {
+            // Cache the miss: no-ink is a property of the glyph and never
+            // changes. The ensureRegion failure below is deliberately NOT
+            // cached — that one means the atlas is full, which can resolve.
             glyphCache[key] = .some(nil)
             return nil
         }
