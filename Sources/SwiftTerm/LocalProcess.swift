@@ -84,7 +84,32 @@ public class LocalProcess {
     // chunky.
     var readQueue: DispatchQueue
     
-    var io: DispatchIO?
+    // The channel is read on the DispatchIO handler thread (childProcessRead
+    // and resumePtyRead re-arm the next read) and written by terminate() and
+    // deinit on whatever thread the embedder calls them from. A plain stored
+    // optional races: the handler loads the pointer, terminate() stores nil
+    // and drops the last strong reference, and the handler's retain then
+    // lands on a deallocated os_object — libdispatch traps with
+    // "API MISUSE: Resurrection of an object". Every load retains under
+    // ioLock and every store swaps under ioLock, so a reader either sees the
+    // channel while it is still owned or sees nil.
+    private let ioLock = NSLock()
+    private var ioStorage: DispatchIO?
+    var io: DispatchIO? {
+        get {
+            ioLock.lock()
+            defer { ioLock.unlock() }
+            return ioStorage
+        }
+        set {
+            ioLock.lock()
+            defer { ioLock.unlock() }
+            // Releasing the old channel under the lock is safe: DispatchIO
+            // runs its cleanup handler asynchronously on its own queue and
+            // never re-enters this object.
+            ioStorage = newValue
+        }
+    }
 
     private let usesMainQueue: Bool
     private let pendingChunkFlushThreshold = 32
