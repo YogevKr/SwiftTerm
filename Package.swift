@@ -32,6 +32,10 @@ let buildInfoTargets: [Target] = [
     )
 ]
 
+// Apple builds decode images with ImageIO. Xcode 26.0 cannot evaluate the
+// trait-conditioned product dependencies below and fails an iOS app target with
+// "Missing package product 'PNG'", so the manifest adds them only off Apple.
+#if os(Linux) || os(Windows)
 let graphicsDependencies: [Target.Dependency] = [
     .product(
         name: "PNG",
@@ -44,6 +48,9 @@ let graphicsDependencies: [Target.Dependency] = [
         condition: .when(platforms: [.linux, .windows, .wasi], traits: ["PortableGraphics"])
     ),
 ]
+#else
+let graphicsDependencies: [Target.Dependency] = []
+#endif
 
 var portableTraitSettings: [SwiftSetting] = [
     .define("SWIFTTERM_EMBEDDED", .when(traits: ["Embedded"])),
@@ -213,6 +220,14 @@ if wasmSmokeBuild || webWasmBuild || webWasmTests {
     }
 }
 
+var packageDependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-argument-parser", from: "1.0.0"),
+    .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.4.3"),
+]
+#if os(Linux) || os(Windows)
+packageDependencies.append(.package(url: "https://github.com/tayloraswift/swift-png", from: "4.5.0"))
+#endif
+
 let package = Package(
     name: "SwiftTerm",
     platforms: [
@@ -238,11 +253,7 @@ let package = Package(
             enabledTraits: ["PortableGraphics"]
         ),
     ],
-    dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.0.0"),
-        .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.4.3"),
-        .package(url: "https://github.com/tayloraswift/swift-png", from: "4.5.0"),
-    ],
+    dependencies: packageDependencies,
 //        .package(url: "https://github.com/swiftlang/swift-subprocess", revision: "426790f3f24afa60b418450da0afaa20a8b3bdd4")
     targets: targets,
     swiftLanguageModes: [.v6]
