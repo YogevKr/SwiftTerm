@@ -3404,6 +3404,14 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
         }
     }
 
+    /// Maps a point in view coordinates to its buffer cell position (clamped
+    /// to the buffer), for embedders that track selection during external
+    /// viewport scrolling. The lookup runs under the terminal lock and returns
+    /// a copied `Position`; do not call it from a terminal callback.
+    public func cellPosition (at point: CGPoint) -> Position {
+        calculateMouseHit(at: point).grid
+    }
+
     func calculateMouseHitLocked (at point: CGPoint) -> (grid: Position, pixels: Position)
     {
         terminal.terminalLock.preconditionLocked()
@@ -3492,6 +3500,18 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
     private func stopSelectionAutoScrollTimer() {
         selectionAutoScrollTimer?.invalidate()
         selectionAutoScrollTimer = nil
+    }
+
+    /// Cancels the built-in selection auto-scroll (timer, pending delta, and
+    /// remembered drag point). For embedders that take over the drag gesture
+    /// mid-flight (e.g. remote-scrollback selection): without this, the
+    /// internal timer keeps re-extending the selection toward the last
+    /// pointer position it saw, fighting the embedder's own updates.
+    @MainActor
+    public func cancelSelectionAutoScroll() {
+        stopSelectionAutoScrollTimer()
+        autoScrollDelta = 0
+        lastSelectionDragPoint = nil
     }
 
     // Callback from the selection auto-scroll timer: advance the viewport while
@@ -3689,19 +3709,20 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
     }
     
     open override func mouseDragged(with event: NSEvent) {
-        let dragInfo = withTerminal { terminal -> (hit: Position, displayYDisp: Int, displayRows: Int, handled: Bool) in
+        let localPoint = convert(event.locationInWindow, from: nil)
+        let handled = withTerminal { terminal -> Bool in
             let displayBuffer = terminal.displayBuffer
-            let mouseHit = calculateMouseHitLocked(at: convert(event.locationInWindow, from: nil))
+            let mouseHit = calculateMouseHitLocked(at: localPoint)
             let hit = mouseHit.grid
             if allowMouseReporting && !shiftBypassesMouseReportingLocked(for: event) {
                 if terminal.mouseMode.sendButtonTracking() {
                     let flags = encodeMouseEventLocked(with: event)
                     let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
                     terminal.sendMotion(buttonFlags: flags, x: hit.col, y: screenRow, pixelX: mouseHit.pixels.col, pixelY: mouseHit.pixels.row)
-                    return (hit, displayBuffer.yDisp, displayBuffer.rows, true)
+                    return true
                 }
                 if terminal.mouseMode != .off {
-                    return (hit, displayBuffer.yDisp, displayBuffer.rows, true)
+                    return true
                 }
             }
 
@@ -3711,20 +3732,28 @@ open class TerminalView: NSView, NSUserInterfaceValidations, TerminalDelegate {
                 selection.setSoftStart(bufferPosition: Position(col: hit.col, row: hit.row))
                 selection.startSelection()
             }
-            return (hit, displayBuffer.yDisp, displayBuffer.rows, false)
+            return false
         }
-        if dragInfo.handled {
+        if handled {
             return
         }
         didSelectionDrag = true
-        lastSelectionDragPoint = convert(event.locationInWindow, from: nil)
+        lastSelectionDragPoint = localPoint
         autoScrollDelta = 0
-        let screenRow = dragInfo.hit.row - dragInfo.displayYDisp
         if withTerminal({ _ in selection.active }) {
-            if screenRow <= 0 {
-                autoScrollDelta = calcScrollingVelocity(delta: screenRow * -1) * -1
-            } else if screenRow >= dragInfo.displayRows {
-                autoScrollDelta = calcScrollingVelocity(delta: screenRow - dragInfo.displayRows)
+            // Detect the top/bottom edge from the raw pointer, not the clamped hit
+            // row. calculateMouseHitLocked clamps the row to the buffer, so a
+            // screen row derived from it can never exceed rows-1 once the
+            // viewport sits at the end of the scrollback, and the bottom-edge
+            // auto-scroll never fired (the top edge also fired one row earlier
+            // than the bottom). The view is unflipped, so y grows upward: the top
+            // row sits at bounds.maxY, the bottom at minY.
+            let topEdge = bounds.maxY - cellDimension.height
+            let bottomEdge = bounds.minY + cellDimension.height
+            if localPoint.y >= topEdge {
+                autoScrollDelta = calcScrollingVelocity(delta: Int((localPoint.y - topEdge) / cellDimension.height) + 1) * -1
+            } else if localPoint.y <= bottomEdge {
+                autoScrollDelta = calcScrollingVelocity(delta: Int((bottomEdge - localPoint.y) / cellDimension.height) + 1)
             }
         }
         // Keep auto-scrolling while the pointer is held past an edge; the mouse

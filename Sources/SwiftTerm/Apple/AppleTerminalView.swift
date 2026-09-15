@@ -1039,6 +1039,34 @@ public struct TerminalVisibleRowSnapshot: Sendable, Equatable {
     }
 }
 
+/// Copied terminal mode flags for a host's hot path.
+///
+/// One terminal lock acquisition, no per-row work. Use
+/// ``TerminalView/terminalModeFlags()`` when only these flags are needed and
+/// ``TerminalView/terminalStateSnapshot()`` when the visible rows are needed too.
+public struct TerminalModeFlags: Sendable, Equatable {
+    /// Whether DEC private mode 2004 (bracketed paste) is enabled.
+    public let bracketedPasteMode: Bool
+    /// Whether DECCKM (application cursor keys) is enabled.
+    public let applicationCursorKeys: Bool
+    /// Whether the alternate screen buffer is active.
+    public let alternateScreenActive: Bool
+    /// Whether the application enabled any mouse tracking mode.
+    public let mouseTrackingActive: Bool
+    /// Whether the application holds a synchronized-output batch open (mode 2026).
+    public let synchronizedOutputActive: Bool
+
+    public init(bracketedPasteMode: Bool, applicationCursorKeys: Bool,
+                alternateScreenActive: Bool, mouseTrackingActive: Bool,
+                synchronizedOutputActive: Bool) {
+        self.bracketedPasteMode = bracketedPasteMode
+        self.applicationCursorKeys = applicationCursorKeys
+        self.alternateScreenActive = alternateScreenActive
+        self.mouseTrackingActive = mouseTrackingActive
+        self.synchronizedOutputActive = synchronizedOutputActive
+    }
+}
+
 /// A copied terminal state for status displays and diagnostics.
 public struct TerminalViewStateSnapshot: Sendable {
     public let dimensions: TerminalDimensions
@@ -1050,6 +1078,14 @@ public struct TerminalViewStateSnapshot: Sendable {
     public let bidiArrowKeySwap: Bool
     public let cursorStyle: CursorStyle
     public let ansi256PaletteStrategy: Ansi256PaletteStrategy
+    /// Whether the application enabled any mouse tracking mode.
+    public let mouseTrackingActive: Bool
+    /// Whether DECCKM (application cursor keys) is enabled.
+    public let applicationCursorKeys: Bool
+    /// Whether the alternate screen buffer is active.
+    public let alternateScreenActive: Bool
+    /// Whether the application holds a synchronized-output batch open (mode 2026).
+    public let synchronizedOutputActive: Bool
     public let visibleRows: [TerminalVisibleRowSnapshot]
 }
 
@@ -1625,6 +1661,19 @@ extension TerminalView {
         renderOwner.dimensions()
     }
 
+    /// Returns the active buffer's cursor as a copied value.
+    ///
+    /// Same semantics as ``TerminalViewStateSnapshot/cursor``, with one lock
+    /// acquisition and no row copies.
+    public nonisolated var cursorPosition: Position {
+        renderOwner.cursorPosition()
+    }
+
+    /// Returns copied terminal mode flags with one lock acquisition and no row copies.
+    public nonisolated func terminalModeFlags() -> TerminalModeFlags {
+        renderOwner.modeFlags()
+    }
+
     /// The kitty keyboard protocol flags the running application has enabled, as a copied value.
     ///
     /// A host that handles key events in front of the view needs this to know when SwiftTerm
@@ -1642,6 +1691,14 @@ extension TerminalView {
     /// Returns copied terminal state for status displays and diagnostics.
     public nonisolated func terminalStateSnapshot() -> TerminalViewStateSnapshot {
         renderOwner.stateSnapshot()
+    }
+
+    /// Returns a copy of the text between two buffer positions.
+    ///
+    /// This is the view-level replacement for `getTerminal().getText(start:end:)`.
+    /// The read happens under the terminal lock and returns a copied `String`.
+    public nonisolated func getText(start: Position, end: Position) -> String {
+        renderOwner.text(start: start, end: end)
     }
 
     /// Copies terminal buffer contents without exposing the mutable terminal.
@@ -3903,15 +3960,23 @@ extension TerminalView {
     func updateCursorPosition (from cursor: SnapshotCursor?, rowCount: Int)
     {
         guard let caretView else { return }
+        // Visibility, not membership: this runs on every frame, and TUIs
+        // toggle DECTCEM (?25l/?25h) around each repaint. Re-adding and
+        // removing the caret at that rate mutates the view hierarchy, which
+        // invalidates layout and appearance and re-dirties the window every
+        // frame. The caret is added once, then only `isHidden` changes.
         guard let cursor, cursor.screenRow >= 0,
               cursor.screenRow < rowCount else {
-            caretView.removeFromSuperview()
+            if !caretView.isHidden {
+                caretView.isHidden = true
+            }
             return
         }
-        if !cursor.hidden && caretView.superview != self {
+        if !cursor.hidden && caretView.superview !== self {
             addSubview(caretView)
-        } else if cursor.hidden && caretView.superview == self {
-            caretView.removeFromSuperview()
+        }
+        if caretView.isHidden != cursor.hidden {
+            caretView.isHidden = cursor.hidden
         }
         let doublePosition = cursor.renderMode == .single ? 1.0 : 2.0
         #if os(iOS) || os(visionOS)
@@ -4767,6 +4832,33 @@ extension TerminalView {
             selection.selectNone()
         }
     }
+
+    /// Returns the active selection's range in buffer coordinates, or nil.
+    ///
+    /// Lets an embedding app track a selection while it drives the viewport
+    /// (e.g. remote-scrollback selection), then restore it with
+    /// `setSelectionRange(start:end:)`. The positions are copied values read
+    /// under the terminal lock.
+    public func getSelectionRange () -> (start: Position, end: Position)? {
+        withTerminal { _ in
+            guard selection.active else { return nil }
+            return (selection.start, selection.end)
+        }
+    }
+
+    // iOS already ships a public setSelectionRange(start:end:) in
+    // iOSTerminalView.swift; declaring it here too breaks the iOS build with an
+    // invalid redeclaration. Keep this shared-file variant macOS-only.
+    #if os(macOS)
+    /// Programmatically sets (and activates) the selection to the given range
+    /// in buffer coordinates. The range is clamped to the buffer and the view
+    /// is redrawn through the selection-changed path.
+    public func setSelectionRange (start: Position, end: Position) {
+        withTerminal { _ in
+            selection.setSelection(start: start, end: end)
+        }
+    }
+    #endif
 
 }
 

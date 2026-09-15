@@ -318,5 +318,123 @@ struct TerminalSnapshotTests {
 
         view.feed(text: "\u{1b}[?2026l")
     }
+
+    @Test func viewStateReportsAlternateScreen() {
+        let view = makeView()
+        #expect(!view.terminalStateSnapshot().alternateScreenActive)
+
+        view.feed(text: "\u{1b}[?1049h")
+        #expect(view.terminalStateSnapshot().alternateScreenActive)
+
+        view.feed(text: "\u{1b}[?1049l")
+        #expect(!view.terminalStateSnapshot().alternateScreenActive)
+    }
+
+    @Test func viewStateReportsMouseTracking() {
+        let view = makeView()
+        #expect(!view.terminalStateSnapshot().mouseTrackingActive)
+
+        view.feed(text: "\u{1b}[?1000h")
+        #expect(view.terminalStateSnapshot().mouseTrackingActive)
+
+        view.feed(text: "\u{1b}[?1000l")
+        #expect(!view.terminalStateSnapshot().mouseTrackingActive)
+    }
+
+    @Test func viewStateReportsApplicationCursorKeys() {
+        let view = makeView()
+        #expect(!view.terminalStateSnapshot().applicationCursorKeys)
+
+        view.feed(text: "\u{1b}[?1h")
+        #expect(view.terminalStateSnapshot().applicationCursorKeys)
+
+        view.feed(text: "\u{1b}[?1l")
+        #expect(!view.terminalStateSnapshot().applicationCursorKeys)
+    }
+
+    @Test func viewStateReportsSynchronizedOutput() {
+        let view = makeView()
+        #expect(!view.terminalStateSnapshot().synchronizedOutputActive)
+
+        view.feed(text: "\u{1b}[?2026h")
+        #expect(view.terminalStateSnapshot().synchronizedOutputActive)
+
+        view.feed(text: "\u{1b}[?2026l")
+        #expect(!view.terminalStateSnapshot().synchronizedOutputActive)
+    }
+
+    @Test func selectionRangeRoundTripsAndReadsText() {
+        let view = makeView()
+        view.feed(text: "hello world")
+        #expect(view.getSelectionRange() == nil)
+
+        let start = Position(col: 0, row: 0)
+        let end = Position(col: 5, row: 0)
+        view.setSelectionRange(start: start, end: end)
+
+        let range = view.getSelectionRange()
+        #expect(range?.start == start)
+        #expect(range?.end == end)
+        #expect(view.selectionActive)
+        #expect(view.getText(start: start, end: end) == "hello")
+
+        view.selectNone()
+        #expect(view.getSelectionRange() == nil)
+    }
+
+    @Test func cellPositionMapsPointsToBufferCells() throws {
+        let view = makeView(cols: 12, rows: 4)
+        let cell = try #require(view.cellDimension)
+        view.frame = CGRect(x: 0, y: 0, width: cell.width * 12, height: cell.height * 4)
+
+        // The view is unflipped: the top row sits at bounds.maxY.
+        let topLeft = CGPoint(x: cell.width * 0.5, y: view.bounds.maxY - cell.height * 0.5)
+        #expect(view.cellPosition(at: topLeft) == Position(col: 0, row: 0))
+
+        let secondRowThirdCol = CGPoint(x: cell.width * 2.5, y: view.bounds.maxY - cell.height * 1.5)
+        #expect(view.cellPosition(at: secondRowThirdCol) == Position(col: 2, row: 1))
+
+        // Points past the edges clamp to the buffer.
+        let farOut = CGPoint(x: cell.width * 100, y: -cell.height * 100)
+        #expect(view.cellPosition(at: farOut) == Position(col: 11, row: 3))
+    }
+
+    @Test func cursorPositionTracksActiveBufferCursor() {
+        let view = makeView()
+        #expect(view.cursorPosition == Position(col: 0, row: 0))
+
+        view.feed(text: "ab\r\ncd")
+        #expect(view.cursorPosition == Position(col: 2, row: 1))
+        #expect(view.cursorPosition == view.terminalStateSnapshot().cursor)
+    }
+
+    @Test func terminalModeFlagsFlipWithEscapeSequences() {
+        let view = makeView()
+        let off = TerminalModeFlags(
+            bracketedPasteMode: false, applicationCursorKeys: false,
+            alternateScreenActive: false, mouseTrackingActive: false,
+            synchronizedOutputActive: false)
+        #expect(view.terminalModeFlags() == off)
+
+        view.feed(text: "\u{1b}[?2004h")
+        #expect(view.terminalModeFlags().bracketedPasteMode)
+        view.feed(text: "\u{1b}[?1h")
+        #expect(view.terminalModeFlags().applicationCursorKeys)
+        view.feed(text: "\u{1b}[?1049h")
+        #expect(view.terminalModeFlags().alternateScreenActive)
+        view.feed(text: "\u{1b}[?1000h")
+        #expect(view.terminalModeFlags().mouseTrackingActive)
+        view.feed(text: "\u{1b}[?2026h")
+        #expect(view.terminalModeFlags().synchronizedOutputActive)
+
+        view.feed(text: "\u{1b}[?2026l\u{1b}[?1000l\u{1b}[?1049l\u{1b}[?1l\u{1b}[?2004l")
+        #expect(view.terminalModeFlags() == off)
+    }
+
+    @Test func cancelSelectionAutoScrollIsSafeWithoutDrag() {
+        let view = makeView()
+        view.cancelSelectionAutoScroll()
+        #expect(!view.selectionActive)
+    }
 }
 #endif

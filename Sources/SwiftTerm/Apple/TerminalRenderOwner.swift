@@ -298,6 +298,35 @@ final class TerminalRenderOwner: Sendable {
         }
     }
 
+    func cursorPosition() -> Position {
+        guard let terminal = currentSession()?.terminal else {
+            return Position(col: 0, row: 0)
+        }
+        return terminal.terminalLock.withLock {
+            let buffer = terminal.buffer
+            return Position(col: buffer.x, row: buffer.y)
+        }
+    }
+
+    func modeFlags() -> TerminalModeFlags {
+        guard let terminal = currentSession()?.terminal else {
+            return TerminalModeFlags(
+                bracketedPasteMode: false,
+                applicationCursorKeys: false,
+                alternateScreenActive: false,
+                mouseTrackingActive: false,
+                synchronizedOutputActive: false)
+        }
+        return terminal.terminalLock.withLock {
+            TerminalModeFlags(
+                bracketedPasteMode: terminal.bracketedPasteMode,
+                applicationCursorKeys: terminal.applicationCursor,
+                alternateScreenActive: terminal.isCurrentBufferAlternate,
+                mouseTrackingActive: terminal.mouseMode != .off,
+                synchronizedOutputActive: terminal.synchronizedOutputActive)
+        }
+    }
+
     func keyboardEnhancementFlags() -> KittyKeyboardFlags {
         guard let terminal = currentSession()?.terminal else {
             return []
@@ -312,6 +341,13 @@ final class TerminalRenderOwner: Sendable {
         guard let terminal = currentSession()?.terminal else { return Data() }
         return terminal.terminalLock.withLock {
             terminal.getBufferAsData(kind: kind, encoding: encoding)
+        }
+    }
+
+    func text(start: Position, end: Position) -> String {
+        guard let terminal = currentSession()?.terminal else { return "" }
+        return terminal.terminalLock.withLock {
+            terminal.getText(start: start, end: end)
         }
     }
 
@@ -355,6 +391,10 @@ final class TerminalRenderOwner: Sendable {
                 bidiArrowKeySwap: false,
                 cursorStyle: .blinkBlock,
                 ansi256PaletteStrategy: .base16Lab,
+                mouseTrackingActive: false,
+                applicationCursorKeys: false,
+                alternateScreenActive: false,
+                synchronizedOutputActive: false,
                 visibleRows: [])
         }
         return terminal.terminalLock.withLock {
@@ -388,6 +428,10 @@ final class TerminalRenderOwner: Sendable {
                     bidiArrowKeySwap: terminal.bidiArrowKeySwap,
                     cursorStyle: terminal.options.cursorStyle,
                     ansi256PaletteStrategy: terminal.ansi256PaletteStrategy,
+                    mouseTrackingActive: terminal.mouseMode != .off,
+                    applicationCursorKeys: terminal.applicationCursor,
+                    alternateScreenActive: terminal.isCurrentBufferAlternate,
+                    synchronizedOutputActive: terminal.synchronizedOutputActive,
                     visibleRows: visibleRows)
         }
     }
