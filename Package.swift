@@ -70,10 +70,7 @@ let swiftTermTarget: Target = .target(
         "Mac/README.md",
         "Apple/Metal/Shaders.metal",
     ],
-    swiftSettings: swiftTermSettings,
-    plugins: [
-        .plugin(name: "SwiftTermBuildInfoPlugin")
-    ]
+    swiftSettings: swiftTermSettings
 )
 
 #if os(Windows)
