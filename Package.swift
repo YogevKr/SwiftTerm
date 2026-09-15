@@ -47,7 +47,9 @@ let graphicsDependencies: [Target.Dependency] = [
 
 var portableTraitSettings: [SwiftSetting] = [
     .define("SWIFTTERM_EMBEDDED", .when(traits: ["Embedded"])),
-    .enableExperimentalFeature("Embedded", .when(traits: ["Embedded"])),
+    // The trait-conditioned `.enableExperimentalFeature("Embedded")` was removed: Xcode 26.0's
+    // SwiftPM applies the WMO/-mergeable-symbols path even with the trait off, and every consumer
+    // then fails to link (undefined type metadata symbols).
     .define("SWIFTTERM_WASM", .when(traits: ["Wasm"])),
 ]
 
